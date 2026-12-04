@@ -151,5 +151,3 @@ Apple Silicon Mac 和使用 APT 的 Linux x64 可以在终端一键安装 Bodhi�
 <sub>这份根指南描述 Pavilion 仓库；公开网站文案位于 `src/i18n/` 与 `articles/`。</sub>
 
 客户端路由是 `/Pavilion/features`、`/Pavilion/download`、`/Pavilion/docs`。GitHub Pages 在这些路径被刷新时返回 `404.html`（`index.html` 的副本）。历史文章提供背景，产品版本与安装步骤以各仓库的发布说明为准。
-
-源码与版本核对：[审查记录](./docs/readme-audit.md)。

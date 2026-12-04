@@ -148,5 +148,3 @@ This repository cannot turn Pages on by itself if the setting is still disabled.
 <sub>This root guide describes the repository; public site copy lives in `src/i18n/` and `articles/`.</sub>
 
 Client routes are `/Pavilion/features`, `/Pavilion/download`, and `/Pavilion/docs`. GitHub Pages serves `404.html` (a copy of `index.html`) when those paths are reloaded. Historical articles provide context; use each product’s release notes for version-specific installation and behavior.
-
-Source and version evidence: [audit notes](./docs/readme-audit.md).
