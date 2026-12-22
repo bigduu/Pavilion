@@ -25,8 +25,8 @@ while [ "$1" != --output ]; do shift; done
 if [ "$2" = /dev/null ]; then
   test "$3" = --write-out
   test "$4" = '%{redirect_url}'
-  test "$5" = https://github.com/bigduu/Bodhi-AI/releases/latest
-  printf '%s' "${TEST_LATEST-https://github.com/bigduu/Bodhi-AI/releases/tag/app-v$TEST_VERSION}"
+  test "$5" = https://github.com/bigduu/Bodhi-AI/releases/latest/download/bodhi-release-v4.json
+  printf '%s' "${TEST_LATEST-https://github.com/bigduu/Bodhi-AI/releases/download/app-v$TEST_VERSION/bodhi-release-v4.json}"
   exit 0
 fi
 case "$3" in
@@ -48,6 +48,16 @@ case "$3" in
   Version) echo "$TEST_VERSION" ;;
   *) exit 1 ;;
 esac
+EOF
+cat > "$fixture/bin/dpkg-query" <<'EOF'
+#!/bin/sh
+if [ -e "$FIXTURE/apt-called" ]; then
+  echo "installed $TEST_VERSION"
+elif [ -n "${TEST_INSTALLED:-}" ]; then
+  echo "installed $TEST_INSTALLED"
+else
+  exit 1
+fi
 EOF
 cat > "$fixture/bin/sudo" <<'EOF'
 #!/bin/sh
@@ -127,6 +137,18 @@ test -e "$fixture/apt-called"
 assert_clean
 rm "$fixture/apt-called"
 
+# A second invocation upgrades older packages, skips equal or newer ones.
+TEST_INSTALLED=2026.11.9 run_installer > "$fixture/out"
+test -e "$fixture/apt-called"
+rm "$fixture/apt-called" "$fixture/downloaded"
+for installed in "$TEST_VERSION" 2026.11.17 2027.1.1; do
+  TEST_INSTALLED=$installed run_installer > "$fixture/out"
+  grep -q "Bodhi $installed is already installed" "$fixture/out"
+  test ! -e "$fixture/downloaded"
+  test ! -e "$fixture/apt-called"
+  assert_clean
+done
+
 metadata checksum
 if run_installer > "$fixture/out" 2>&1; then
   printf 'Installer accepted a checksum mismatch\n' >&2
@@ -145,9 +167,9 @@ grep -q 'architecture or version' "$fixture/out"
 test ! -e "$fixture/apt-called"
 assert_clean
 
-for invalid in '' 'https://other.example/releases/tag/app-v2026.11.16' \
-  'https://github.com/bigduu/Bodhi-AI/releases/tag/app-v2026.11.16-beta' \
-  'https://github.com/bigduu/Bodhi-AI/releases/tag/app-v2026.11.16/other'; do
+for invalid in '' 'https://other.example/releases/download/app-v2026.11.16/bodhi-release-v4.json' \
+  'https://github.com/bigduu/Bodhi-AI/releases/download/app-v2026.11.16-beta/bodhi-release-v4.json' \
+  'https://github.com/bigduu/Bodhi-AI/releases/download/app-v2026.11.16/other'; do
   rm -f "$fixture/downloaded"
   if TEST_LATEST="$invalid" run_installer > "$fixture/out" 2>&1; then
     printf 'Installer accepted an invalid latest redirect\n' >&2
@@ -184,3 +206,5 @@ if sed '/^  main /q' "$INSTALL_SOURCE" | /bin/sh > "$fixture/out" 2>&1; then
 fi
 test ! -e "$fixture/downloaded"
 printf 'Bodhi installer release selection, installation and failure checks passed.\n'
+
+sh "$root/scripts/test-install-macos.sh"
