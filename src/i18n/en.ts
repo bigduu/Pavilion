@@ -33,7 +33,7 @@ export const en: Translation = {
     title: 'A local desktop agent on your machine — not a web chat.',
     subtitle: 'It edits files, runs commands, and asks before risky actions.',
     primaryCta: 'Download for desktop',
-    besideCta: "Tasks don't run in the browser.",
+    besideCta: 'Try the interactive demo',
     disclaimer: 'Unrelated to bodhi-ai.vercel.app · Official downloads: GitHub Releases / Homebrew',
   },
   home: {

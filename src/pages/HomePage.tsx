@@ -73,7 +73,9 @@ export function HomePage({
               >
                 {content.hero.primaryCta}
               </a>
-              <p className="apple-beside">{content.hero.besideCta}</p>
+              <a className="apple-link" href={publicAsset(`tour/?lang=${locale}`)}>
+                {content.hero.besideCta}
+              </a>
             </div>
             <p className="apple-fineprint">{content.hero.disclaimer}</p>
           </div>
