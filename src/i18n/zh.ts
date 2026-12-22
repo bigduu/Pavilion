@@ -33,7 +33,7 @@ export const zh: Translation = {
     title: '装在你电脑上的本地 agent，不是网页聊天。',
     subtitle: '会改文件、跑命令，危险操作先问你。',
     primaryCta: '下载桌面版',
-    besideCta: '不会在浏览器里跑任务。',
+    besideCta: '体验交互演示',
     disclaimer: '与 bodhi-ai.vercel.app 无关 · 官方下载只认 GitHub Releases / Homebrew',
   },
   home: {

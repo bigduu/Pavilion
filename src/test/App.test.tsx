@@ -28,7 +28,10 @@ describe('Pavilion app', () => {
       screen.getByRole('heading', { level: 1, name: en.hero.title }),
     ).toBeInTheDocument()
     expect(screen.getByText(en.hero.subtitle)).toBeInTheDocument()
-    expect(screen.getByText(en.hero.besideCta)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: en.hero.besideCta })).toHaveAttribute(
+      'href',
+      `${import.meta.env.BASE_URL}tour/?lang=en`,
+    )
     expect(screen.getByText(en.hero.disclaimer)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: en.hero.primaryCta })).toHaveAttribute(
       'href',
@@ -52,7 +55,10 @@ describe('Pavilion app', () => {
       screen.getByRole('heading', { level: 1, name: zh.hero.title }),
     ).toBeInTheDocument()
     expect(screen.getByText(zh.hero.subtitle)).toBeInTheDocument()
-    expect(screen.getByText(zh.hero.besideCta)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: zh.hero.besideCta })).toHaveAttribute(
+      'href',
+      `${import.meta.env.BASE_URL}tour/?lang=zh`,
+    )
     expect(screen.getByText(zh.hero.disclaimer)).toBeInTheDocument()
     expect(
       screen.queryByRole('heading', { level: 1, name: en.hero.title }),

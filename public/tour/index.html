@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bodhi AI · Interactive tour</title>
+<link rel="stylesheet" href="tour.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="https://github.com/bigduu/Zenith">
+    <svg width="31" height="31" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M16 29V10M16 24Q2 23 3 9Q11 9 16 16Q21 9 29 9Q30 23 16 24ZM9 10Q11 5 16 2Q21 5 23 10M9 15L16 21L23 15M9 29H23"/></svg>Bodhi AI
+  </a>
+  <a id="films" href="#recordings"></a><a id="stats" href="#benchmarks"></a>
+  <button id="locale"></button>
+</header>
+<main>
+  <section class="intro">
+    <div><div id="eyebrow" class="tag"></div><h1 id="title"></h1><p id="intro"></p></div>
+    <button id="reset" class="quiet"></button>
+  </section>
+  <section class="desk">
+    <div class="job">
+      <div class="meta"><b>Supervisor</b><span id="counter"></span></div>
+      <progress value="0" max="4"></progress>
+      <div class="goal" id="goal"></div>
+      <div id="agents"></div>
+      <div class="action" aria-live="polite"><div id="prompt"></div><div id="actions"></div></div>
+    </div>
+    <div class="board">
+      <div class="meta"><b id="boardTitle"></b><div id="views"></div></div>
+      <div id="tasks"></div>
+      <div id="detail"></div>
+    </div>
+  </section>
+  <p id="notice" class="notice"></p>
+  <section id="benchmarks">
+    <div class="meta"><h2 id="metricsTitle"></h2><span id="sourceLabel"></span></div>
+    <div id="metrics"></div>
+  </section>
+  <section id="recordings">
+    <h2 id="watch"></h2><p id="explain"></p>
+    <div id="clips"></div>
+    <div id="player"></div>
+    <div class="meta"><p id="legend"></p><button id="replay" class="quiet"></button></div>
+  </section>
+</main>
+<dialog id="example" aria-labelledby="exampleTitle">
+  <div class="meta">
+    <h2 id="exampleTitle"></h2>
+    <button id="close" class="quiet" autofocus></button>
+  </div>
+  <p id="exampleNote"></p>
+  <div id="exampleMedia"></div>
+  <button class="quiet" id="again"></button>
+</dialog>
+<script src="tour.js"></script>
+</body>
+</html>
