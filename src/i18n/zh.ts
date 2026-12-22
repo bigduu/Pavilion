@@ -223,8 +223,8 @@ export const zh: Translation = {
       screenshotNote:
         '这组官方截图优先展示设置中心、环境变量、指标、MCP 与技能系统等更能体现产品深度的功能面。',
       installer: {
-        title: '终端一键安装',
-        platforms: '适用于 macOS 13.5 及以上的 Apple Silicon Mac，以及使用 APT 的 Linux x64。请以当前桌面用户运行。',
+        title: '终端一键安装或升级',
+        platforms: '适用于 macOS 13.5 及以上的 Apple Silicon Mac，以及使用 APT 的 Linux x64。请以当前桌面用户运行。再次运行同一条命令即可升级到最新稳定版。',
         copy: '复制命令',
         copied: '已复制命令',
         copyFailed: '请选择命令并手动复制。',

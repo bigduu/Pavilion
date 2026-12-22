@@ -79,6 +79,8 @@ describe('Pavilion app', () => {
     const scriptLink = screen.getByRole('link', { name: zh.download.page.installer.source })
     expect(scriptLink).toHaveAttribute('href', BODHI_INSTALL_SCRIPT_URL)
     expect(scriptLink).toHaveAttribute('download', 'install.sh')
+    expect(BODHI_INSTALL_SCRIPT_URL).toBe('https://bigduu.github.io/Pavilion/latest/install.sh')
+    expect(BODHI_INSTALL_COMMAND).toContain(BODHI_INSTALL_SCRIPT_URL + ' | sh')
     await user.click(screen.getByRole('button', { name: zh.download.page.installer.copy }))
     expect(screen.getByRole('status')).toHaveTextContent(zh.download.page.installer.copied)
     expect(await navigator.clipboard.readText()).toBe(BODHI_INSTALL_COMMAND)

@@ -7,6 +7,8 @@ releases_url=$repository/releases/latest
 
 work_dir=
 stage_dir=
+backup=
+lock_dir=
 mount_point=
 
 fail() {
@@ -19,6 +21,16 @@ need() {
 }
 
 cleanup() {
+  if [ -n "$backup" ] && [ -d "$backup" ]; then
+    if [ ! -e "$destination" ] && [ ! -L "$destination" ]; then
+      mv -hn "$backup" "$destination" || :
+    fi
+    if [ -d "$backup" ]; then
+      printf 'Bodhi installer: your previous app is preserved at %s\n' "$backup" >&2
+      stage_dir=
+    fi
+  fi
+  [ -z "$lock_dir" ] || rmdir "$lock_dir"
   [ -z "$stage_dir" ] || rm -rf "$stage_dir"
   if [ -n "$mount_point" ] && ! hdiutil detach "$mount_point" >/dev/null 2>&1; then
     printf 'Bodhi installer: could not detach %s. Unmount it before removing the temporary files.\n' "$mount_point" >&2
@@ -89,6 +101,96 @@ PY
   fi
 }
 
+valid_version() {
+  case "$1" in *[!0-9.]*|'') return 1 ;; esac
+  printf '%s\n' "$1" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'
+}
+
+app_version() {
+  plist="$1/Contents/Info.plist"
+  [ -d "$1" ] && [ ! -L "$1" ] && [ -f "$plist" ] &&
+    [ "$(plutil -extract CFBundleIdentifier raw -expect string "$plist")" = com.bodhi.app ] &&
+    plutil -extract CFBundleShortVersionString raw -expect string "$plist"
+}
+
+# Compare the three numeric components, including transitions such as .9 to .10.
+needs_upgrade() {
+  awk -v old="$1" -v new="$2" 'BEGIN {
+    split(old, a, /[.]/); split(new, b, /[.]/)
+    for (i = 1; i <= 3; i++) {
+      if (a[i] + 0 < b[i] + 0) exit 0
+      if (a[i] + 0 > b[i] + 0) exit 1
+    }
+    exit 1
+  }'
+}
+
+# Caskroom tracks the installed app with a link. Let Homebrew maintain its
+# receipt, dependencies and signing steps instead of replacing that app by hand.
+upgrade_cask() {
+  room=
+  if command -v brew >/dev/null 2>&1; then
+    room=$(brew --caskroom) || fail 'Could not check Homebrew ownership.'
+    room=$room/bodhi
+  fi
+  for cask in "$room" /opt/homebrew/Caskroom/bodhi /usr/local/Caskroom/bodhi; do
+    [ -n "$cask" ] || continue
+    for link in "$cask"/*/"Bodhi AI.app"; do
+      [ -L "$link" ] && [ "$link" -ef "$destination" ] || continue
+      [ "$cask" = "$room" ] || fail "Run the Homebrew installation managing $cask to upgrade Bodhi."
+      printf 'Upgrading Bodhi %s through Homebrew...\n' "$installed"
+      brew update --quiet </dev/null || fail 'Homebrew could not refresh its package information.'
+      HOMEBREW_NO_AUTO_UPDATE=1 brew upgrade --cask bigduu/tap/bodhi </dev/null || fail 'Homebrew could not upgrade Bodhi.'
+      actual=$(app_version "$destination") || fail "Check the Homebrew app at $destination."
+      valid_version "$actual" || fail 'Homebrew installed an unexpected Bodhi version.'
+      if needs_upgrade "$actual" "$version"; then
+        fail "Homebrew still provides Bodhi $actual. Retry after the tap publishes $version."
+      fi
+      printf 'Upgraded Bodhi to %s. Reopen Bodhi AI to use it.\n' "$actual"
+      exit 0
+    done
+  done
+}
+
+plan_macos() {
+  destination=
+  for app in "/Applications/Bodhi AI.app" "$HOME/Applications/Bodhi AI.app"; do
+    if [ -e "$app" ] || [ -L "$app" ]; then
+      [ -z "$destination" ] || fail 'Two Bodhi installations found. Keep one copy before upgrading.'
+      destination=$app
+    fi
+  done
+  installed=
+  if [ -n "$destination" ]; then
+    installed=$(app_version "$destination") || fail "Refusing to replace an unrecognized app at $destination."
+    valid_version "$installed" || fail "Unknown Bodhi version at $destination."
+    if ! needs_upgrade "$installed" "$version"; then
+      printf 'Bodhi %s is already installed at %s (latest stable %s).\n' "$installed" "$destination" "$version"
+      exit 0
+    fi
+    upgrade_cask
+  else
+    destination="$HOME/Applications/Bodhi AI.app"
+  fi
+  install_dir=${destination%/*}
+  mkdir -p "$install_dir"
+  [ -w "$install_dir" ] || fail "No write access to $install_dir. Upgrade from $releases_url."
+}
+
+linux_version() {
+  dpkg-query -W -f='${db:Status-Status} ${Version}' bodhi-ai 2>/dev/null | sed -n 's/^installed //p'
+}
+
+plan_linux() {
+  installed=$(linux_version)
+  if [ -n "$installed" ] && dpkg --compare-versions "$installed" ge "$version"; then
+    printf 'Bodhi %s is already installed (latest stable %s).\n' "$installed" "$version"
+    exit 0
+  fi
+  need sudo
+  ( : </dev/tty ) 2>/dev/null || fail 'Run this command in a terminal so sudo can prompt for your password.'
+}
+
 install_macos() {
   mounted_dir=$work_dir/volume
   mkdir "$mounted_dir"
@@ -96,14 +198,9 @@ install_macos() {
     fail 'Could not mount the verified Bodhi disk image.'
   mount_point=$mounted_dir
   source_app="$mount_point/Bodhi AI.app"
-  [ -d "$source_app" ] && [ ! -L "$source_app" ] || fail 'The disk image does not contain Bodhi AI.app.'
-  info_plist=$source_app/Contents/Info.plist
-  bundle_id=$(plutil -extract CFBundleIdentifier raw -expect string "$info_plist")
-  bundle_version=$(plutil -extract CFBundleShortVersionString raw -expect string "$info_plist")
-  [ "$bundle_id" = com.bodhi.app ] && [ "$bundle_version" = "$version" ] ||
+  [ "$(app_version "$source_app")" = "$version" ] ||
     fail 'The app identity does not match the selected release.'
 
-  mkdir -p "$install_dir"
   stage_dir=$(mktemp -d "$install_dir/.bodhi-install.XXXXXXXX")
   staged_app="$stage_dir/Bodhi AI.app"
   ditto "$source_app" "$staged_app"
@@ -111,14 +208,32 @@ install_macos() {
   hdiutil detach "$mount_point" >/dev/null || fail 'Could not detach the Bodhi disk image.'
   mount_point=
 
-  # Stage on the destination filesystem. The source and final basenames are
-  # identical, so mv -n preserves a bundle already installed by a parallel run.
+  commit_macos
+}
+
+commit_macos() {
+  # Serialize the final recheck and same-filesystem moves. An interrupted
+  # replacement is restored by cleanup before the staging directory is removed.
+  mkdir "$install_dir/.bodhi-install.lock" 2>/dev/null ||
+    fail "Could not acquire the installer lock in $install_dir."
+  lock_dir=$install_dir/.bodhi-install.lock
+  if [ -n "$installed" ]; then
+    [ "$(app_version "$destination")" = "$installed" ] ||
+      fail 'The installed app changed during download. Run the command again.'
+    backup=$stage_dir/previous.app
+    mv -hn "$destination" "$backup"
+  fi
   if [ -e "$destination" ] || [ -L "$destination" ]; then
     fail "The path $destination is already in use."
   fi
   mv -hn "$staged_app" "$install_dir/"
   [ ! -e "$staged_app" ] || fail "Bodhi already exists at $destination."
-  printf 'Installed Bodhi %s at %s\nOpen Bodhi AI in Finder to get started.\n' "$version" "$destination"
+  backup=
+  if [ -n "$installed" ]; then
+    printf 'Upgraded Bodhi %s to %s at %s. Reopen Bodhi AI to use it.\n' "$installed" "$version" "$destination"
+  else
+    printf 'Installed Bodhi %s at %s\nOpen Bodhi AI in Finder to get started.\n' "$version" "$destination"
+  fi
 }
 
 install_linux() {
@@ -132,6 +247,7 @@ install_linux() {
   # shellcheck disable=SC2024
   sudo -- apt-get install "$package" </dev/tty ||
     fail "APT could not install Bodhi. See $releases_url for manual installation."
+  [ "$(linux_version)" = "$version" ] || fail "APT did not install Bodhi $version."
   printf 'Installed Bodhi %s. Open Bodhi AI from your application menu.\n' "$version"
 }
 
@@ -140,7 +256,7 @@ main() {
   case "$#" in
     0) ;;
     1) [ "$1" = --help ] || fail 'Usage: install.sh [--help]'
-       printf 'Install the latest stable Bodhi AI on Apple Silicon macOS or APT-based Linux x64.\nUsage: install.sh [--help]\n'
+       printf 'Install or upgrade to the latest stable Bodhi AI on Apple Silicon macOS or APT-based Linux x64.\nUsage: install.sh [--help]\n'
        return ;;
     *) fail 'Usage: install.sh [--help]' ;;
   esac
@@ -170,23 +286,12 @@ main() {
 
   case "${HOME:-}" in /*) ;; *) fail 'HOME must be an absolute path.' ;; esac
   if [ "$system" = Darwin ]; then
-    install_dir=$HOME/Applications
-    destination="$install_dir/Bodhi AI.app"
-    for existing_app in "/Applications/Bodhi AI.app" "$destination"; do
-      if [ -d "$existing_app" ] && [ -f "$existing_app/Contents/Info.plist" ]; then
-        printf 'Bodhi is already installed at %s\n' "$existing_app"
-        printf 'This installer does not replace existing apps. For Homebrew installs, run "brew upgrade --cask bodhi". Otherwise download the latest DMG from %s.\n' "$releases_url"
-        return
-      fi
-    done
-    [ ! -e "$destination" ] && [ ! -L "$destination" ] ||
-      fail "The path $destination is already in use."
     for utility in plutil shasum hdiutil ditto codesign; do need "$utility"; done
   else
     command -v jq >/dev/null 2>&1 || need python3
     need sha256sum
-    need sudo
-    ( : </dev/tty ) 2>/dev/null || fail 'Run this command in a terminal so sudo can prompt for your password.'
+    need dpkg
+    need dpkg-query
   fi
   [ "$(id -u)" != 0 ] || fail 'Run the command as your desktop user.'
   need curl
@@ -199,21 +304,18 @@ main() {
   trap 'exit 130' INT
   trap 'exit 143' TERM
 
-  # Resolve latest once without the rate-limited anonymous REST API. Only
-  # accept the canonical stable tag. Never take a download URL from JSON.
-  latest=$(fetch --max-time 60 --output /dev/null --write-out '%{redirect_url}' "$releases_url") ||
+  # Resolve the stable manifest once. Pin the manifest and package to the
+  # same tag even if another release is published during this installation.
+  manifest=bodhi-release-v4.json
+  latest=$(fetch --max-time 60 --output /dev/null --write-out '%{redirect_url}' "$releases_url/download/$manifest") ||
     fail "Could not read the latest Bodhi release from GitHub. See $releases_url."
-  tag=${latest#"$repository/releases/tag/"}
-  version=${tag#app-v}
-  case "$version" in *[!0-9.]*|'') fail 'GitHub did not return a valid Bodhi release version.' ;; esac
-  if [ "$latest" != "$repository/releases/tag/app-v$version" ] ||
-    ! printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+  release_dir=${latest%/*}
+  version=${release_dir#"$repository/releases/download/app-v"}
+  if [ "$latest" != "$repository/releases/download/app-v$version/$manifest" ] || ! valid_version "$version"; then
     fail 'GitHub did not return a valid Bodhi release version.'
   fi
-
-  release_dir=$repository/releases/download/$tag
-  metadata=$work_dir/bodhi-release-v4.json
-  fetch --location --max-time 60 --output "$metadata" "$release_dir/bodhi-release-v4.json" ||
+  metadata=$work_dir/$manifest
+  fetch --location --max-time 60 --output "$metadata" "$latest" ||
     fail "Could not read the Bodhi $version manifest. See $releases_url."
 
   if [ "$system" = Darwin ]; then
@@ -227,6 +329,12 @@ main() {
   expected_hash=${asset_digest#sha256:}
   case "$expected_hash" in *[!0-9a-f]*) fail "GitHub returned an invalid SHA-256 for $asset." ;; esac
   [ "${#expected_hash}" -eq 64 ] || fail "GitHub returned an invalid SHA-256 for $asset."
+
+  if [ "$system" = Darwin ]; then
+    plan_macos
+  else
+    plan_linux
+  fi
 
   printf 'Downloading Bodhi %s (%s)...\n' "$version" "$asset"
   package=$work_dir/$asset

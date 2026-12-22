@@ -223,8 +223,8 @@ export const en: Translation = {
       screenshotNote:
         'This set focuses on deeper surfaces: settings, env vars, metrics, MCP, and skills.',
       installer: {
-        title: 'Install from your terminal',
-        platforms: 'For Apple Silicon Macs with macOS 13.5 or later and APT-based Linux x64. Run this command as your desktop user.',
+        title: 'Install or upgrade from your terminal',
+        platforms: 'For Apple Silicon Macs with macOS 13.5 or later and APT-based Linux x64. Run this command as your desktop user. Run it again to upgrade to the latest stable version.',
         copy: 'Copy command',
         copied: 'Command copied',
         copyFailed: 'Select the command and copy it manually.',
