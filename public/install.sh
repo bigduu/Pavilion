@@ -4,7 +4,7 @@ set -eu
 
 repository=https://github.com/bigduu/Bodhi-AI
 releases_url=$repository/releases/latest
-release_api=https://api.github.com/repos/bigduu/Bodhi-AI/releases/latest
+
 work_dir=
 stage_dir=
 mount_point=
@@ -29,20 +29,18 @@ cleanup() {
 
 fetch() {
   curl -q --proto '=https' --proto-redir '=https' --tlsv1.2 \
-    --fail --show-error --silent --location --connect-timeout 15 --retry 2 "$@"
+    --fail --show-error --silent --connect-timeout 15 --retry 2 "$@"
 }
 
 json_value() {
   plutil -extract "$1" raw -expect "$2" "$metadata"
 }
 
-release_metadata_macos() {
-  [ "$(json_value draft bool)" = false ] &&
-    [ "$(json_value prerelease bool)" = false ] &&
-    json_value tag_name string
-}
-
 select_asset_macos() {
+  [ "$(json_value schemaVersion integer)" = 4 ] &&
+    [ "$(json_value kind string)" = bodhi-original-installers ] &&
+    [ "$(json_value reservation.repository string)" = bigduu/Bodhi-AI ] &&
+    [ "$(json_value reservation.version string)" = "$version" ] || return 1
   asset_count=$(json_value assets array) || return 1
   asset_index=0
   matched_key=
@@ -57,45 +55,36 @@ select_asset_macos() {
   done
   [ -n "$matched_key" ] || return 1
   [ "$(json_value "$matched_key.state" string)" = uploaded ] &&
-    [ "$(json_value "$matched_key.browser_download_url" string)" = "$expected_url" ] &&
     json_value "$matched_key.digest" string
 }
 
-linux_metadata() {
+select_asset_linux() {
   if command -v jq >/dev/null 2>&1; then
-    jq -er --arg name "$1" --arg url "$2" '
-      if .draft != false or .prerelease != false or (.assets | type) != "array" then
-        error("Expected a stable release")
-      elif $name == "" then
-        .tag_name | strings
-      else
-        [.assets[] | select(.name == $name)] |
-        if length == 1 and .[0].state == "uploaded" and .[0].browser_download_url == $url
-        then .[0].digest | strings
-        else error("Expected one published installer")
-        end
-      end' "$metadata"
+    jq -er --arg name "$asset" --arg version "$version" '
+      select(.schemaVersion == 4 and .kind == "bodhi-original-installers"
+        and .reservation.repository == "bigduu/Bodhi-AI"
+        and .reservation.version == $version and (.assets | type) == "array") |
+      [.assets[] | select(.name == $name)] |
+      select(length == 1 and .[0].state == "uploaded") |
+      .[0].digest | strings' "$metadata"
   else
-    python3 - "$metadata" "$1" "$2" <<'PY'
+    python3 - "$metadata" "$asset" "$version" <<'PY'
 import json
 import sys
 
-file, name, url = sys.argv[1:]
+file, name, version = sys.argv[1:]
 with open(file, encoding="utf-8") as stream:
     release = json.load(stream)
+reservation = release.get("reservation", {})
 assets = release.get("assets")
-if release.get("draft") is not False or release.get("prerelease") is not False or not isinstance(assets, list):
-    sys.exit("Expected a stable release")
-if name:
-    matches = [asset for asset in assets if asset.get("name") == name]
-    if len(matches) != 1 or matches[0].get("state") != "uploaded" or matches[0].get("browser_download_url") != url:
-        sys.exit("Expected one published installer")
-    value = matches[0].get("digest")
-else:
-    value = release.get("tag_name")
-if not isinstance(value, str):
-    sys.exit("Missing release metadata")
-print(value)
+if (release.get("schemaVersion") != 4 or release.get("kind") != "bodhi-original-installers"
+        or reservation.get("repository") != "bigduu/Bodhi-AI"
+        or reservation.get("version") != version or not isinstance(assets, list)):
+    sys.exit("Unexpected Bodhi release manifest")
+matches = [asset for asset in assets if asset.get("name") == name]
+if len(matches) != 1 or matches[0].get("state") != "uploaded" or not isinstance(matches[0].get("digest"), str):
+    sys.exit("Expected one published installer")
+print(matches[0]["digest"])
 PY
   fi
 }
@@ -186,6 +175,7 @@ main() {
     for existing_app in "/Applications/Bodhi AI.app" "$destination"; do
       if [ -d "$existing_app" ] && [ -f "$existing_app/Contents/Info.plist" ]; then
         printf 'Bodhi is already installed at %s\n' "$existing_app"
+        printf 'This installer does not replace existing apps. For Homebrew installs, run "brew upgrade --cask bodhi". Otherwise download the latest DMG from %s.\n' "$releases_url"
         return
       fi
     done
@@ -209,29 +199,29 @@ main() {
   trap 'exit 130' INT
   trap 'exit 143' TERM
 
-  metadata=$work_dir/release.json
-  fetch --header 'Accept: application/vnd.github+json' --max-time 60 --output "$metadata" "$release_api" ||
+  # Resolve latest once without the rate-limited anonymous REST API. Only
+  # accept the canonical stable tag. Never take a download URL from JSON.
+  latest=$(fetch --max-time 60 --output /dev/null --write-out '%{redirect_url}' "$releases_url") ||
     fail "Could not read the latest Bodhi release from GitHub. See $releases_url."
-
-  if [ "$system" = Darwin ]; then
-    tag=$(release_metadata_macos) || fail 'GitHub did not return valid stable release metadata.'
-    asset_suffix=aarch64.dmg
-  else
-    tag=$(linux_metadata '' '') || fail 'GitHub did not return valid stable release metadata.'
-    asset_suffix=amd64.deb
-  fi
+  tag=${latest#"$repository/releases/tag/"}
   version=${tag#app-v}
   case "$version" in *[!0-9.]*|'') fail 'GitHub did not return a valid Bodhi release version.' ;; esac
-  if [ "$tag" != "app-v$version" ] || ! printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+  if [ "$latest" != "$repository/releases/tag/app-v$version" ] ||
+    ! printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
     fail 'GitHub did not return a valid Bodhi release version.'
   fi
 
-  asset="Bodhi.AI_${version}_$asset_suffix"
-  expected_url=$repository/releases/download/$tag/$asset
+  release_dir=$repository/releases/download/$tag
+  metadata=$work_dir/bodhi-release-v4.json
+  fetch --location --max-time 60 --output "$metadata" "$release_dir/bodhi-release-v4.json" ||
+    fail "Could not read the Bodhi $version manifest. See $releases_url."
+
   if [ "$system" = Darwin ]; then
+    asset="Bodhi.AI_${version}_aarch64.dmg"
     asset_digest=$(select_asset_macos) || fail "Could not find a unique checksummed $asset release asset."
   else
-    asset_digest=$(linux_metadata "$asset" "$expected_url") || fail "Could not find a unique checksummed $asset release asset."
+    asset="Bodhi.AI_${version}_amd64.deb"
+    asset_digest=$(select_asset_linux) || fail "Could not find a unique checksummed $asset release asset."
   fi
   case "$asset_digest" in sha256:*) ;; *) fail "GitHub did not provide SHA-256 for $asset." ;; esac
   expected_hash=${asset_digest#sha256:}
@@ -240,7 +230,7 @@ main() {
 
   printf 'Downloading Bodhi %s (%s)...\n' "$version" "$asset"
   package=$work_dir/$asset
-  fetch --output "$package" "$expected_url" || fail "Could not download $asset."
+  fetch --location --output "$package" "$release_dir/$asset" || fail "Could not download $asset."
   if [ "$system" = Darwin ]; then
     checksum=$(shasum -a 256 < "$package")
   else

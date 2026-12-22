@@ -22,8 +22,15 @@ cat > "$fixture/bin/curl" <<'EOF'
 #!/bin/sh
 set -eu
 while [ "$1" != --output ]; do shift; done
+if [ "$2" = /dev/null ]; then
+  test "$3" = --write-out
+  test "$4" = '%{redirect_url}'
+  test "$5" = https://github.com/bigduu/Bodhi-AI/releases/latest
+  printf '%s' "${TEST_LATEST-https://github.com/bigduu/Bodhi-AI/releases/tag/app-v$TEST_VERSION}"
+  exit 0
+fi
 case "$3" in
-  https://api.github.com/repos/bigduu/Bodhi-AI/releases/latest)
+  "https://github.com/bigduu/Bodhi-AI/releases/download/app-v$TEST_VERSION/bodhi-release-v4.json")
     cp "$FIXTURE/release.json" "$2"
     ;;
   "$ASSET_URL")
@@ -71,21 +78,28 @@ case = sys.argv[1]
 asset = {
     "name": os.environ["ASSET"],
     "state": "uploaded",
-    "browser_download_url": os.environ["ASSET_URL"],
     "digest": "sha256:" + os.environ["CHECKSUM"],
 }
 release = {
-    "tag_name": "app-v" + os.environ["TEST_VERSION"],
-    "draft": False,
-    "prerelease": case == "prerelease",
+    "schemaVersion": 4,
+    "kind": "bodhi-original-installers",
+    "reservation": {"repository": "bigduu/Bodhi-AI", "version": os.environ["TEST_VERSION"]},
     "assets": [asset],
 }
 if case == "missing":
     release["assets"] = []
 elif case == "duplicate":
     release["assets"].append(asset)
-elif case == "wrong_url":
-    asset["browser_download_url"] += ".other"
+elif case == "wrong_repo":
+    release["reservation"]["repository"] = "other/Bodhi-AI"
+elif case == "wrong_version":
+    release["reservation"]["version"] = "2026.11.15"
+elif case == "wrong_schema":
+    release["schemaVersion"] = 3
+elif case == "wrong_kind":
+    release["kind"] = "other"
+elif case == "pending":
+    asset["state"] = "pending"
 elif case == "missing_digest":
     del asset["digest"]
 elif case == "checksum":
@@ -131,7 +145,20 @@ grep -q 'architecture or version' "$fixture/out"
 test ! -e "$fixture/apt-called"
 assert_clean
 
-for invalid in prerelease missing duplicate wrong_url missing_digest; do
+for invalid in '' 'https://other.example/releases/tag/app-v2026.11.16' \
+  'https://github.com/bigduu/Bodhi-AI/releases/tag/app-v2026.11.16-beta' \
+  'https://github.com/bigduu/Bodhi-AI/releases/tag/app-v2026.11.16/other'; do
+  rm -f "$fixture/downloaded"
+  if TEST_LATEST="$invalid" run_installer > "$fixture/out" 2>&1; then
+    printf 'Installer accepted an invalid latest redirect\n' >&2
+    exit 1
+  fi
+  grep -q 'valid Bodhi release version' "$fixture/out"
+  test ! -e "$fixture/downloaded"
+  assert_clean
+done
+
+for invalid in missing duplicate wrong_repo wrong_version wrong_schema wrong_kind pending missing_digest; do
   metadata "$invalid"
   rm -f "$fixture/downloaded"
   if run_installer > "$fixture/out" 2>&1; then
